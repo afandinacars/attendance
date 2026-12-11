@@ -133,6 +133,10 @@ body{margin:0}
 .signin #gbtn{min-height:44px;display:flex;justify-content:center}
 .gpsline{font-size:12px;color:var(--muted);text-align:center}
 .coords{direction:ltr;text-align:right}
+.skel{display:flex;flex-direction:column;gap:14px}
+.sk{background:linear-gradient(90deg,var(--sunk) 0%,var(--line) 50%,var(--sunk) 100%);background-size:200% 100%;animation:sk 1.2s ease-in-out infinite;border-radius:12px}
+@keyframes sk{0%{background-position:100% 0}100%{background-position:-100% 0}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
 /* brand: same palette as afandinacars.com */
 :root{--bg:#F3F5F7;--surface:#FFFFFF;--sunk:#E9EEF2;--line:#DAE1E6;--ink:#0B1E28;--muted:#586873;--accent:#D2241F;--accent-ink:#FFFFFF;--accent-soft:#FBE4E3;--navy:#002838;--navy-ink:#EAF1F4;--gold:#C99A3B}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#061820;--surface:#0D2430;--sunk:#13303E;--line:#21414F;--ink:#EAF1F4;--muted:#93A9B5;--accent:#EF4B44;--accent-ink:#FFFFFF;--accent-soft:#3D1918;--navy:#00202E;--navy-ink:#EAF1F4;--gold:#F0C56A;color-scheme:dark}}
@@ -188,7 +192,7 @@ a{color:var(--accent)}
     </div>
   </header>
   <main id="view">
-    <div class="panel"><div class="empty-state">جاري تحميل السيستم…</div></div>
+    <div class="skel" aria-busy="true"><div class="sk" style="height:150px;border-radius:18px"></div><div class="sk" style="height:96px"></div><div class="sk" style="height:220px"></div></div>
   </main>
 </div>
 
@@ -299,7 +303,7 @@ function showSignIn(msg){
     google.accounts.id.prompt();
   }).catch(()=>{m.textContent="معرفناش نحمّل تسجيل الدخول بتاع جوجل. اتأكد من النت وافتح الصفحة تاني.";});
 }
-$("signOut").onclick=()=>{clearToken();try{google.accounts.id.disableAutoSelect();}catch(_){}showSignIn();};
+$("signOut").onclick=()=>{clearToken();clearCache();S.started=false;try{google.accounts.id.disableAutoSelect();}catch(_){}showSignIn();};
 
 /* ---------- app install (PWA) ---------- */
 try{if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});}catch(_){}
@@ -343,26 +347,41 @@ function notice(title,body){$("view").replaceChildren(h("div",{class:"panel"},h(
 function applyMe(d){
   S.email=d.email;S.admin=!!d.admin;S.config.branches=d.branches||[];
   if(d.serverNow)S.skew=new Date(d.serverNow).getTime()-Date.now();
-  S.me.emp=d.employee;S.me.days={};(d.days||[]).forEach(x=>S.me.days[x.date]=x);S.me.leaves=d.leaves||[];}
-async function refreshMe(){applyMe(await api("me"));}
-async function loadAdmin(){const d=await api("admin");S.config.branches=d.branches;S.ad.emps=d.employees;S.ad.att=d.attendance;S.ad.leaves=d.leaves;S.ad.at=new Date();}
+  S._me=d;S.me.emp=d.employee;S.me.days={};(d.days||[]).forEach(x=>S.me.days[x.date]=x);S.me.leaves=d.leaves||[];}
+async function refreshMe(){applyMe(await api("me"));saveCache();}
+function applyAdmin(d){S._ad=d;S.config.branches=d.branches;S.ad.emps=d.employees;S.ad.att=d.attendance;S.ad.leaves=d.leaves;S.ad.at=new Date(d._at||Date.now());}
+async function loadAdmin(){const d=await api("admin");d._at=Date.now();applyAdmin(d);saveCache();}
+/* last data seen on this device: shown instantly on open, then refreshed in the background */
+const CACHE_KEY="afandina_cache_v1";
+function saveCache(){try{if(S.email&&S._me)localStorage.setItem(CACHE_KEY,JSON.stringify({email:S.email,at:Date.now(),me:S._me,admin:S.admin?S._ad||null:null}));}catch(_){}}
+function loadCache(email){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||"null");return c&&email&&c.email===email&&Date.now()-c.at<14*864e5?c:null;}catch(_){return null;}}
+function clearCache(){try{localStorage.removeItem(CACHE_KEY);}catch(_){}}
+function skeleton(){$("view").replaceChildren(h("div",{class:"skel","aria-busy":"true","aria-label":"جاري التحميل"},
+  h("div",{class:"sk",style:"height:150px;border-radius:18px"}),h("div",{class:"sk",style:"height:96px"}),h("div",{class:"sk",style:"height:220px"})));}
 let timers=false;
+function showApp(){
+  if(!S.started){S.mode=S.admin?"admin":"me";S.stage=null;S.started=true;}
+  $("whoEmail").textContent=S.email;$("who").hidden=false;$("modeSwitch").hidden=!S.admin;
+  render();
+  if(!timers){timers=true;
+    setInterval(tick,1000);
+    setInterval(async()=>{if(!S.started||document.visibilityState!=="visible")return;
+      if(S.admin&&S.mode==="admin"&&["today","staff","leaves"].includes(S.ad.tab)){try{await loadAdmin();renderTab(false);renderTabs();}catch(_){}}},60000);
+    document.addEventListener("visibilitychange",async()=>{if(document.visibilityState==="visible"&&S.started&&S.mode==="me"){try{await refreshMe();S.stage=null;render();}catch(_){}}});
+  }}
+function rerender(){if(!S.started)return showApp();
+  if(S.mode==="admin"&&S.admin&&S.stage==="admin"){renderTabs();renderTab(false);}else{if(S.mode==="me")S.stage=null;render();}}
 async function start(){
   if(!S.token){showSignIn();return;}
-  notice("جاري التحميل…","ثواني وهيفتح.");
+  const p=jwtPayload(S.token),c=loadCache(p&&String(p.email||"").toLowerCase());
+  if(c){applyMe(c.me);if(c.admin)applyAdmin(c.admin);showApp();}else skeleton();
   try{
-    await refreshMe();
-    S.mode=S.admin?"admin":"me";S.stage=null;S.started=true;
-    $("whoEmail").textContent=S.email;$("who").hidden=false;
-    if(S.admin){$("modeSwitch").hidden=false;await loadAdmin();}
-    render();
-    if(!timers){timers=true;
-      setInterval(tick,1000);
-      setInterval(async()=>{if(!S.started||document.visibilityState!=="visible")return;
-        if(S.admin&&S.mode==="admin"&&["today","staff","leaves"].includes(S.ad.tab)){try{await loadAdmin();renderTab(false);renderTabs();}catch(_){}}},60000);
-      document.addEventListener("visibilitychange",async()=>{if(document.visibilityState==="visible"&&S.started&&S.mode==="me"){try{await refreshMe();S.stage=null;render();}catch(_){}}});
-    }
-  }catch(e){if(e.code==="auth")return;notice("مش قادرين نفتح السيستم",errText(e));}
+    let d=null;
+    try{d=await api("boot");}catch(e){if(e.code!=="bad")throw e;}
+    if(d){applyMe(d.me);if(d.admin){d.admin._at=Date.now();applyAdmin(d.admin);}}
+    else{await refreshMe();if(S.admin)await loadAdmin();}
+    saveCache();rerender();
+  }catch(e){if(e.code==="auth")return;if(!S.started)notice("مش قادرين نفتح السيستم",errText(e));}
 }
 $("mAdmin").onclick=()=>{S.mode="admin";S.stage=null;render();};
 $("mMe").onclick=()=>{S.mode="me";S.stage=null;render();};
