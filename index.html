@@ -285,8 +285,11 @@ async function api(action,payload){
 function jwtPayload(t){try{const b=t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");const s=atob(b+"===".slice((b.length+3)%4));return JSON.parse(new TextDecoder().decode(Uint8Array.from(s,c=>c.charCodeAt(0))));}catch(_){return null;}}
 function saveToken(t){try{localStorage.setItem(TOKEN_KEY,t);}catch(_){}}
 function clearToken(){S.token=null;try{localStorage.removeItem(TOKEN_KEY);}catch(_){}}
+function tokenInfo(t){if(!t)return null;
+  if(t.startsWith("s1.")){const p=jwtPayload(t);return p&&{email:p.e,exp:p.x};}
+  const p=jwtPayload(t);return p&&{email:p.email,exp:p.exp};}
 function loadToken(){let t=null;try{t=localStorage.getItem(TOKEN_KEY);}catch(_){}
-  const p=t&&jwtPayload(t);if(!p||!p.exp||p.exp*1000-Date.now()<120000)return null;return t;}
+  const p=tokenInfo(t);if(!p||!p.exp||p.exp*1000-Date.now()<120000)return null;return t;}
 function waitForGoogle(){return new Promise((res,rej)=>{let n=0;(function chk(){if(window.google&&google.accounts&&google.accounts.id)return res();if(++n>100)return rej();setTimeout(chk,100);})();});}
 let gInit=false;
 function showSignIn(msg){
@@ -373,12 +376,12 @@ function rerender(){if(!S.started)return showApp();
   if(S.mode==="admin"&&S.admin&&S.stage==="admin"){renderTabs();renderTab(false);}else{if(S.mode==="me")S.stage=null;render();}}
 async function start(){
   if(!S.token){showSignIn();return;}
-  const p=jwtPayload(S.token),c=loadCache(p&&String(p.email||"").toLowerCase());
+  const p=tokenInfo(S.token),c=loadCache(p&&String(p.email||"").toLowerCase());
   if(c){applyMe(c.me);if(c.admin)applyAdmin(c.admin);showApp();}else skeleton();
   try{
     let d=null;
     try{d=await api("boot");}catch(e){if(e.code!=="bad")throw e;}
-    if(d){applyMe(d.me);if(d.admin){d.admin._at=Date.now();applyAdmin(d.admin);}}
+    if(d){applyMe(d.me);if(d.admin){d.admin._at=Date.now();applyAdmin(d.admin);}if(d.session){S.token=d.session;saveToken(d.session);}}
     else{await refreshMe();if(S.admin)await loadAdmin();}
     saveCache();rerender();
   }catch(e){if(e.code==="auth")return;if(!S.started)notice("مش قادرين نفتح السيستم",errText(e));}
