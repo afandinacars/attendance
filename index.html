@@ -163,6 +163,8 @@ const LEAVE_TYPES={annual:"سنوية",casual:"عارضة",sick:"مرضية",unp
 const STATUS={ok:"حاضر",late:"متأخر",abs:"غياب",leave:"إجازة",off:"عطلة",wait:"لسه",open:"داخل الشغل",noout:"بدون انصراف",future:"—"};
 const TZS={"Africa/Cairo":"توقيت القاهرة","Asia/Riyadh":"توقيت الرياض"};
 const TOKEN_KEY="afandina_att_token";
+const DEVICE_KEY="afandina_device";
+function deviceId(){try{let d=localStorage.getItem(DEVICE_KEY);if(!d){const r=crypto.randomUUID?crypto.randomUUID():[0,0,0].map(()=>Math.random().toString(36).slice(2)).join("");d=(r+Date.now().toString(36)).replace(/[^\w-]/g,"");localStorage.setItem(DEVICE_KEY,d);}return d;}catch(_){return "";}}
 const S={token:null,email:null,admin:false,mode:"me",skew:0,started:false,
   config:{branches:[]},
   me:{emp:null,days:{},leaves:[]},
@@ -355,7 +357,7 @@ function fillEmployee(){
   const doPunch=async(action,b,label)=>{
     if(busy)return;busy=true;b.disabled=true;b.textContent="بنحدد موقعك…";punchMsg=null;msg.textContent="";
     try{const c=await getPos();b.textContent="بنسجّل…";
-      const rec=await api(action,{lat:c.latitude,lng:c.longitude,acc:c.accuracy});
+      const rec=await api(action,{lat:c.latitude,lng:c.longitude,acc:c.accuracy,device:deviceId()});
       me.days[rec.date]=rec;punchMsg={cls:"msg good",t:`${action==="checkin"?"اتسجّل حضورك":"اتسجّل انصرافك"} الساعة ${fmtT(action==="checkin"?rec.inMin:rec.outMin)} ✓`};}
     catch(e){punchMsg={cls:"msg err",t:errText(e)};}
     busy=false;fillEmployee();};
@@ -417,20 +419,25 @@ function tabToday(){
   const emps=activeEmps().filter(e=>!todayFilter||e.branchId===todayFilter);
   const rows=emps.map(e=>{const br=branchOf(e.branchId);const now=nowIn(br?br.tz:"Africa/Cairo");
     const day=S.ad.att.find(a=>a.email===e.email&&a.date===now.date)||null;
-    return{e,br,ev:evalDay(now.date,day,br,approvedLeaveSet(empLeaves(e.email)),now)};});
+    return{e,br,flags:day&&day.flags||"",ev:evalDay(now.date,day,br,approvedLeaveSet(empLeaves(e.email)),now)};});
   const cnt={in:0,late:0,abs:0,leave:0,wait:0};rows.forEach(r=>{const s=r.ev.status;if(r.ev.inMin!=null)cnt.in++;if(s==="late")cnt.late++;if(s==="abs")cnt.abs++;if(s==="leave")cnt.leave++;if(s==="wait")cnt.wait++;});
   const order={abs:0,late:1,wait:2,open:3,noout:3,ok:4,leave:5,off:6};
   rows.sort((a,b)=>(order[a.ev.status]??9)-(order[b.ev.status]??9));
   const sel=branchSelect("todayBranch",todayFilter,true,ev=>{todayFilter=ev.target.value;renderTab(false);});sel.style.width="auto";
   const rb=h("button",{class:"btn sm",text:"تحديث"});rb.onclick=()=>reloadAdmin(rb);
   const cn=nowIn("Africa/Cairo");
-  return h("div",{class:"panel"},
+  const nameOf=em=>(S.ad.emps.find(e=>e.email===em)||{name:em}).name;
+  const alerts=S.ad.att.filter(a=>a.flags).sort((a,b)=>b.date.localeCompare(a.date));
+  const alertBox=alerts.length?h("div",{class:"panel",style:"border-color:var(--warn)"},h("h2",{text:`⚠ تسجيلات مشبوهة (آخر 3 أيام): ${alerts.length}`}),
+    h("p",{class:"small muted",text:"ممكن تكون برنامج تزييف موقع. راجع المسافة والدقة في الشيت، واتكلم مع الموظف لو اتكررت."}),
+    h("div",{class:"list"},alerts.map(a=>h("div",{class:"item"},h("div",{class:"main"},h("b",{text:nameOf(a.email)}),h("span",{class:"small muted",text:fmtDate(a.date)})),h("span",{class:"small",text:a.flags}))))):null;
+  return h("div",{class:"wrap",style:"gap:14px;max-width:none"},alertBox,h("div",{class:"panel"},
     h("div",{class:"spread"},h("div",null,h("h2",{text:fmtDate(cn.date)}),h("span",{class:"small muted",text:S.ad.at?`آخر تحديث ${fmtT(nowIn("Africa/Cairo",S.ad.at).min)} · بيتحدّث كل دقيقة`:""})),h("div",{class:"row"},sel,rb)),
     h("div",{class:"stats"},[["حضروا",cnt.in],["متأخرين",cnt.late],["غايبين",cnt.abs],["إجازة",cnt.leave],["لسه",cnt.wait]].map(([a,b])=>h("div",{class:"stat"},h("b",{text:String(b)}),h("span",{text:a})))),
     rows.length?h("div",{class:"tablewrap"},h("table",null,h("thead",null,h("tr",null,["الموظف","الفرع","الحضور","الانصراف","الحالة"].map(x=>h("th",{text:x})))),
       h("tbody",null,rows.map(r=>h("tr",null,h("td",{class:"name",text:r.e.name}),h("td",{text:r.br?r.br.name:"—"}),h("td",{class:"mono",text:fmtT(r.ev.inMin)}),h("td",{class:"mono",text:fmtT(r.ev.outMin)}),
-        h("td",null,h("div",{class:"row"},chip(r.ev.status,r.ev.status==="late"?`متأخر ${fmtDur(r.ev.late)}`:null),r.ev.ded?chip("abs",`خصم ${fmtDed(r.ev.ded)}`):null)))))))
-      :h("div",{class:"empty-state",text:"لسه مفيش موظفين متفعّلين. ابعت لينك الصفحة للموظفين، كل واحد يدخل بالـ Gmail بتاعه ويسجّل بياناته، وبعدها وافق عليهم من تبويب الموظفين."}));}
+        h("td",null,h("div",{class:"row"},chip(r.ev.status,r.ev.status==="late"?`متأخر ${fmtDur(r.ev.late)}`:null),r.ev.ded?chip("abs",`خصم ${fmtDed(r.ev.ded)}`):null,r.flags?h("span",{class:"chip c-noout",title:r.flags},"⚠ مشبوه"):null)))))))
+      :h("div",{class:"empty-state",text:"لسه مفيش موظفين متفعّلين. ابعت لينك الصفحة للموظفين، كل واحد يدخل بالـ Gmail بتاعه ويسجّل بياناته، وبعدها وافق عليهم من تبويب الموظفين."})));}
 function tabStaff(){
   const pend=pendingEmps(),all=S.ad.emps.filter(e=>e.status!=="pending");
   const rb=h("button",{class:"btn sm",text:"تحديث"});rb.onclick=()=>reloadAdmin(rb);
@@ -445,7 +452,10 @@ function tabStaff(){
       const sel=branchSelect("sb-"+e.email,e.branchId,false,async ev=>{const v=ev.target.value;try{Object.assign(e,await api("empUpdate",{email:e.email,branchId:v}));}catch(err){alert(errText(err));ev.target.value=e.branchId;}});sel.style.width="auto";
       const tg=h("button",{class:"btn sm"+(act?" danger":""),text:act?"إيقاف":"تفعيل"});
       tg.onclick=async()=>{tg.disabled=true;try{Object.assign(e,await api("empUpdate",{email:e.email,status:act?"inactive":"active"}));renderTab(false);}catch(err){tg.disabled=false;alert(errText(err));}};
-      return h("div",{class:"item"},h("div",{class:"main"},h("span",{style:"font-weight:600",text:e.name}),h("span",{class:"small muted mono",dir:"ltr",style:"text-align:right",text:[e.email,e.phone].filter(Boolean).join(" · ")})),h("div",{class:"row"},act?null:chip("off","موقوف"),sel,tg));}))
+      let dev;if(e.hasDevice){dev=h("button",{class:"btn sm",title:"لو الموظف غيّر موبايله أو مسح بيانات المتصفح",text:"📱 فك ربط الموبايل"});
+        dev.onclick=async()=>{if(!confirm(`تفك ربط موبايل ${e.name}؟ أول تسجيل جاي هيربط الحساب بالموبايل اللي هيسجّل منه.`))return;dev.disabled=true;try{Object.assign(e,await api("empUpdate",{email:e.email,resetDevice:true}));renderTab(false);}catch(err){dev.disabled=false;alert(errText(err));}};}
+      else dev=h("span",{class:"chip c-wait",title:"هيتربط تلقائي بأول موبايل يسجّل منه"},"📱 لسه مش مربوط");
+      return h("div",{class:"item"},h("div",{class:"main"},h("span",{style:"font-weight:600",text:e.name}),h("span",{class:"small muted mono",dir:"ltr",style:"text-align:right",text:[e.email,e.phone].filter(Boolean).join(" · ")})),h("div",{class:"row"},act?null:chip("off","موقوف"),dev,sel,tg));}))
     :h("div",{class:"empty-state",text:"لسه مفيش حد اتوافق عليه."}));
   return h("div",{class:"wrap",style:"gap:14px"},pendBox,listBox);}
 function tabLeaves(){
@@ -478,20 +488,21 @@ async function buildReport(ym,bf,out){
     const days={};d.attendance.filter(a=>a.email===e.email).forEach(a=>days[a.date]=a);
     const ls=approvedLeaveSet(d.leaves.filter(l=>l.email===e.email));
     const t=summarize(datesBetween(start,last).map(x=>evalDay(x,days[x],br,ls,now)),now);
+    t.flagged=Object.values(days).filter(a=>a.flags).length;
     return{name:e.name,branch:br?br.name:"—",t};}).sort((a,b)=>a.name.localeCompare(b.name,"ar"));
   if(ym+"-01">nowIn("Africa/Cairo").date){out.replaceChildren(h("div",{class:"empty-state",text:"الشهر ده لسه مجاش."}));return;}
   lastReport={ym,rows};
   if(!rows.length){out.replaceChildren(h("div",{class:"empty-state",text:"مفيش موظفين في الفرع ده."}));return;}
-  const cols=[["الموظف",r=>r.name,"name"],["الفرع",r=>r.branch],["أيام العمل",r=>r.t.workdays],["حضور",r=>r.t.present],["غياب",r=>r.t.abs],["إجازات",r=>r.t.leave],["مرات التأخير",r=>r.t.lateN],["التأخير",r=>fmtDur(r.t.lateMin)],["خصم (يوم)",r=>r.t.ded],["انصراف بدري",r=>fmtDur(r.t.early)],["إضافي",r=>fmtDur(r.t.ot)],["ساعات العمل",r=>fmtDur(r.t.worked)],["بدون انصراف",r=>r.t.noout]];
+  const cols=[["الموظف",r=>r.name,"name"],["الفرع",r=>r.branch],["أيام العمل",r=>r.t.workdays],["حضور",r=>r.t.present],["غياب",r=>r.t.abs],["إجازات",r=>r.t.leave],["مرات التأخير",r=>r.t.lateN],["التأخير",r=>fmtDur(r.t.lateMin)],["خصم (يوم)",r=>r.t.ded],["انصراف بدري",r=>fmtDur(r.t.early)],["إضافي",r=>fmtDur(r.t.ot)],["ساعات العمل",r=>fmtDur(r.t.worked)],["بدون انصراف",r=>r.t.noout],["تسجيلات مشبوهة",r=>r.t.flagged]];
   out.replaceChildren(h("div",{class:"wrap",style:"gap:10px"},
     h("div",{class:"spread"},h("span",{class:"small muted",text:`شهر ${fmtDate(ym+"-01",{weekday:undefined,day:undefined,month:"long",year:"numeric"})}`}),h("button",{class:"btn sm",text:"تنزيل Excel (CSV)",onclick:exportCsv})),
     h("div",{class:"tablewrap"},h("table",null,h("thead",null,h("tr",null,cols.map(c=>h("th",{text:c[0]})))),h("tbody",null,rows.map(r=>h("tr",null,cols.map(c=>h("td",{class:c[2]||"",text:String(c[1](r))}))))))),
     h("p",{class:"small muted",text:"التأخير بيتحسب من ميعاد بداية الدوام لو الموظف جه بعد فترة السماح. أي شغل في يوم الإجازة الأسبوعية بيتحسب إضافي. الخصم: من 16 لـ 30 دقيقة تأخير ربع يوم، من 31 لـ 60 نص يوم، وأكتر من ساعة يوم كامل."})));}
 function exportCsv(){
   if(!lastReport)return;
-  const head=["الموظف","الفرع","أيام العمل","حضور","غياب","إجازات","مرات التأخير","دقائق التأخير","خصم التأخير (يوم)","دقائق الانصراف البدري","دقائق الإضافي","ساعات العمل","أيام بدون انصراف"];
+  const head=["الموظف","الفرع","أيام العمل","حضور","غياب","إجازات","مرات التأخير","دقائق التأخير","خصم التأخير (يوم)","دقائق الانصراف البدري","دقائق الإضافي","ساعات العمل","أيام بدون انصراف","تسجيلات مشبوهة"];
   const esc=v=>{const s=String(v);return/[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;};
-  const lines=[head].concat(lastReport.rows.map(r=>[r.name,r.branch,r.t.workdays,r.t.present,r.t.abs,r.t.leave,r.t.lateN,r.t.lateMin,r.t.ded,r.t.early,r.t.ot,(r.t.worked/60).toFixed(2),r.t.noout]));
+  const lines=[head].concat(lastReport.rows.map(r=>[r.name,r.branch,r.t.workdays,r.t.present,r.t.abs,r.t.leave,r.t.lateN,r.t.lateMin,r.t.ded,r.t.early,r.t.ot,(r.t.worked/60).toFixed(2),r.t.noout,r.t.flagged]));
   const blob=new Blob(["﻿"+lines.map(l=>l.map(esc).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
   const a=h("a",{href:URL.createObjectURL(blob),download:`attendance-${lastReport.ym}.csv`});document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
 function tabSettings(){
