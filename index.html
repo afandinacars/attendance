@@ -14,8 +14,9 @@
 <link rel="icon" href="/assets/favicon-64.png">
 <title>حضور أفندينا موتورز</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;700&family=IBM+Plex+Mono:wght@500&display=swap">
-<script src="https://accounts.google.com/gsi/client" async defer></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://script.google.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;700&family=IBM+Plex+Mono:wght@500&display=swap" media="print" onload="this.media='all'">
 <style>
 /* Layout: a single punch-card column for employees; a tabbed control desk for the manager. */
 :root{
@@ -355,7 +356,7 @@ const IN_APP=/FBAN|FBAV|FB_IAB|Instagram|Messenger|musical_ly|BytedanceWebview|T
 function waitForGoogle(){return new Promise((res,rej)=>{let n=0;(function chk(){
   if(window.google&&google.accounts&&google.accounts.id)return res();
   if(++n>450)return rej();
-  if(n%100===0){const x=document.createElement("script");x.src="https://accounts.google.com/gsi/client";x.async=true;document.head.append(x);}
+  if(n%100===1){const x=document.createElement("script");x.src="https://accounts.google.com/gsi/client";x.async=true;document.head.append(x);}
   setTimeout(chk,100);})();});}
 function signInHelp(m,t){
   const cp=h("button",{class:"btn",type:"button",text:"نسخ اللينك"});
