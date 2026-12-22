@@ -264,7 +264,7 @@ const TZS={"Africa/Cairo":"توقيت القاهرة","Asia/Riyadh":"توقيت 
 const TOKEN_KEY="afandina_att_token";
 const DEVICE_KEY="afandina_device";
 function deviceId(){try{let d=localStorage.getItem(DEVICE_KEY);if(!d){const r=crypto.randomUUID?crypto.randomUUID():[0,0,0].map(()=>Math.random().toString(36).slice(2)).join("");d=(r+Date.now().toString(36)).replace(/[^\w-]/g,"");localStorage.setItem(DEVICE_KEY,d);}return d;}catch(_){return "";}}
-const S={token:null,email:null,admin:false,mode:"me",skew:0,started:false,
+const S={token:null,email:null,admin:false,viewer:false,mode:"me",skew:0,started:false,
   config:{branches:[]},
   me:{emp:null,days:{},leaves:[]},
   ad:{emps:[],att:[],leaves:[],tab:"today",at:null},
@@ -399,7 +399,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState!==
 /* ---------- boot ---------- */
 function notice(title,body){$("view").replaceChildren(h("div",{class:"panel"},h("h2",{text:title}),h("p",{class:"muted",text:body})));}
 function applyMe(d){
-  S.email=d.email;S.admin=!!d.admin;S.config.branches=d.branches||[];
+  S.email=d.email;S.admin=!!d.admin;S.viewer=!!d.viewer;$("mAdmin").textContent=S.viewer?"الداشبورد (اطلاع فقط)":"لوحة الإدارة";S.config.branches=d.branches||[];
   if(d.serverNow)S.skew=new Date(d.serverNow).getTime()-Date.now();
   S._me=d;S.me.emp=d.employee;S.me.days={};(d.days||[]).forEach(x=>S.me.days[x.date]=x);S.me.leaves=d.leaves||[];}
 async function refreshMe(){applyMe(await api("me"));saveCache();}
@@ -561,12 +561,13 @@ const activeEmps=()=>S.ad.emps.filter(e=>e.status==="active");
 function renderAdmin(){
   if(S.stage!=="admin"){S.stage="admin";
     $("view").replaceChildren(h("div",{class:"wrap",style:"gap:14px"},h("nav",{class:"tabs",role:"tablist",id:"tabs"}),h("div",{id:"tabBody"})));
-    if(!branches().length||branches().some(b=>!hasLoc(b)))S.ad.tab=S.ad.tab==="today"&&!branches().some(hasLoc)?"settings":S.ad.tab;
+    if(S.viewer&&S.ad.tab==="settings")S.ad.tab="today";
+    if(!S.viewer&&(!branches().length||branches().some(b=>!hasLoc(b))))S.ad.tab=S.ad.tab==="today"&&!branches().some(hasLoc)?"settings":S.ad.tab;
     renderTab(true);}
   renderTabs();}
 function renderTabs(){
   const pend=pendingEmps().length,lp=S.ad.leaves.filter(l=>l.status==="pending").length,noLoc=branches().filter(b=>!hasLoc(b)).length;
-  $("tabs").replaceChildren(...TABS.map(([k,t])=>h("button",{role:"tab","aria-selected":String(S.ad.tab===k),onclick:()=>{S.ad.tab=k;renderTabs();renderTab(true);}},t,
+  $("tabs").replaceChildren(...TABS.filter(([k])=>!(S.viewer&&k==="settings")).map(([k,t])=>h("button",{role:"tab","aria-selected":String(S.ad.tab===k),onclick:()=>{S.ad.tab=k;renderTabs();renderTab(true);}},t,
     k==="staff"&&pend?h("span",{class:"badge",text:String(pend)}):null,k==="leaves"&&lp?h("span",{class:"badge",text:String(lp)}):null,k==="settings"&&noLoc?h("span",{class:"badge",text:"!"}):null)));}
 function renderTab(fresh){
   const t=S.ad.tab,box=$("tabBody");if(!box)return;
@@ -654,17 +655,18 @@ function tabStaff(){
     pend.length?h("div",{class:"list"},pend.map(e=>{const sel=branchSelect("pb-"+e.email,e.branchId,false);sel.style.width="auto";
       const b=h("button",{class:"btn primary sm",text:"موافقة"});
       b.onclick=async()=>{b.disabled=true;try{const u=await api("empUpdate",{email:e.email,status:"active",branchId:sel.value});Object.assign(e,u);renderTabs();renderTab(false);}catch(err){b.disabled=false;alert(errText(err));}};
-      return h("div",{class:"item"},h("div",{class:"main"},h("span",{style:"font-weight:600",text:e.name}),h("span",{class:"small muted mono",dir:"ltr",style:"text-align:right",text:[e.email,e.phone].filter(Boolean).join(" · ")})),h("div",{class:"row"},sel,b));}))
+      return h("div",{class:"item"},h("div",{class:"main"},h("span",{style:"font-weight:600",text:e.name}),h("span",{class:"small muted mono",dir:"ltr",style:"text-align:right",text:[e.email,e.phone].filter(Boolean).join(" · ")})),S.viewer?h("div",{class:"row"},h("span",{class:"small muted",text:(branchOf(e.branchId)||{}).name||""}),chip("wait","مستني موافقة المدير")):h("div",{class:"row"},sel,b));}))
     :h("div",{class:"empty-state",text:"مفيش طلبات جديدة. أي موظف يدخل اللينك ويسجّل بياناته هيظهر هنا."}));
   const listBox=h("div",{class:"panel"},h("h2",{text:`الموظفين (${all.length})`}),
     all.length?h("div",{class:"list"},all.map(e=>{const act=e.status==="active";
       const sel=branchSelect("sb-"+e.email,e.branchId,false,async ev=>{const v=ev.target.value;try{Object.assign(e,await api("empUpdate",{email:e.email,branchId:v}));}catch(err){alert(errText(err));ev.target.value=e.branchId;}});sel.style.width="auto";
       const tg=h("button",{class:"btn sm"+(act?" danger":""),text:act?"إيقاف":"تفعيل"});
       tg.onclick=async()=>{tg.disabled=true;try{Object.assign(e,await api("empUpdate",{email:e.email,status:act?"inactive":"active"}));renderTab(false);}catch(err){tg.disabled=false;alert(errText(err));}};
-      let dev;if(e.hasDevice){dev=h("button",{class:"btn sm",title:"لو الموظف غيّر موبايله أو مسح بيانات المتصفح",text:"📱 فك ربط الموبايل"});
+      let dev;if(S.viewer)dev=h("span",{class:"chip "+(e.hasDevice?"c-ok":"c-wait")},e.hasDevice?"📱 مربوط":"📱 لسه مش مربوط");
+      else if(e.hasDevice){dev=h("button",{class:"btn sm",title:"لو الموظف غيّر موبايله أو مسح بيانات المتصفح",text:"📱 فك ربط الموبايل"});
         dev.onclick=async()=>{if(!confirm(`تفك ربط موبايل ${e.name}؟ أول تسجيل جاي هيربط الحساب بالموبايل اللي هيسجّل منه.`))return;dev.disabled=true;try{Object.assign(e,await api("empUpdate",{email:e.email,resetDevice:true}));renderTab(false);}catch(err){dev.disabled=false;alert(errText(err));}};}
       else dev=h("span",{class:"chip c-wait",title:"هيتربط تلقائي بأول موبايل يسجّل منه"},"📱 لسه مش مربوط");
-      return h("div",{class:"item"},h("div",{class:"main"},nameBtn(e),h("span",{class:"small muted mono",dir:"ltr",style:"text-align:right",text:[e.email,e.phone].filter(Boolean).join(" · ")})),h("div",{class:"row"},act?null:chip("off","موقوف"),dev,sel,tg));}))
+      return h("div",{class:"item"},h("div",{class:"main"},nameBtn(e),h("span",{class:"small muted mono",dir:"ltr",style:"text-align:right",text:[e.email,e.phone].filter(Boolean).join(" · ")})),h("div",{class:"row"},act?null:chip("off","موقوف"),dev,S.viewer?h("span",{class:"small muted",text:(branchOf(e.branchId)||{}).name||""}):[sel,tg]));}))
     :h("div",{class:"empty-state",text:"لسه مفيش حد اتوافق عليه."}));
   return h("div",{class:"wrap",style:"gap:14px"},pendBox,listBox);}
 function tabLeaves(){
@@ -674,7 +676,8 @@ function tabLeaves(){
   return h("div",{class:"panel"},h("div",{class:"spread"},h("h2",{text:"طلبات الإجازات والأذونات"}),rb),
     L.length?h("div",{class:"list"},L.map(l=>{const n=datesBetween(l.from,l.to).length;
       const decide=async(st,btns)=>{btns.forEach(b=>b.disabled=true);try{Object.assign(l,await api("leaveDecide",{id:l.id,status:st}));renderTab(false);renderTabs();}catch(err){btns.forEach(b=>b.disabled=false);alert(errText(err));}};
-      let act;if(l.status==="pending"){const a=h("button",{class:"btn primary sm",text:"موافقة"}),r=h("button",{class:"btn sm danger",text:"رفض"});a.onclick=()=>decide("approved",[a,r]);r.onclick=()=>decide("rejected",[a,r]);act=h("div",{class:"row"},a,r);}
+      let act;if(l.status==="pending"&&S.viewer)act=chip("wait","مستني رد المدير");
+      else if(l.status==="pending"){const a=h("button",{class:"btn primary sm",text:"موافقة"}),r=h("button",{class:"btn sm danger",text:"رفض"});a.onclick=()=>decide("approved",[a,r]);r.onclick=()=>decide("rejected",[a,r]);act=h("div",{class:"row"},a,r);}
       else act=chip(l.status==="approved"?"ok":"abs",l.status==="approved"?"اتوافق":"اترفض");
       return h("div",{class:"item"},h("div",{class:"main"},h("span",null,h("b",{text:nameOf(l.email)})," · ",LEAVE_TYPES[l.type]||l.type," · ",h("span",{class:"num",text:`${n} ${n===1?"يوم":"أيام"}`})),
         h("span",{class:"small muted",text:l.from===l.to?fmtDate(l.from):`${fmtDate(l.from)} – ${fmtDate(l.to)}`}),l.reason?h("span",{class:"small",text:l.reason}):null),act);}))
@@ -765,7 +768,7 @@ function tabSettings(){
     catch(e){msg.className="msg err";msg.textContent=errText(e);}save.disabled=false;};
   return h("div",{class:"panel"},h("h2",{text:"الفروع ومواعيد الدوام"}),
     h("p",{class:"small muted",text:"المواعيد دي هي اللي بيتحسب عليها التأخير والإضافي. لتحديد مكان الفرع: اقف جوه الفرع بالموبايل واضغط \"استخدم موقعي الحالي\" وبعدين حفظ."}),box,
-    h("div",{class:"row"},h("button",{class:"btn",type:"button",text:"+ إضافة فرع",onclick:()=>{list.push({id:"",name:"",start:"09:00",end:"18:00",grace:15,off:[5],tz:"Africa/Cairo",lat:"",lng:"",radius:150});draw();}}),save),msg);}
+    h("div",{class:"row"},h("button",{class:"btn",type:"button",text:"+ إضافة فرع",onclick:()=>{list.push({id:"",name:"",start:"09:00",end:"17:00",grace:15,off:[5],tz:"Africa/Cairo",lat:"",lng:"",radius:150});draw();}}),save),msg);}
 
 /* ---------- go ---------- */
 S.token=loadToken();
