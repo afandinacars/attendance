@@ -298,7 +298,9 @@ function branches(){return S.config.branches||[];}
 function branchOf(id){return branches().find(b=>b.id===id)||null;}
 function errText(e){return(e&&e.message)||"حصلت مشكلة ومتسجلش. جرّب تاني.";}
 function joinDate(e){return e&&e.createdAt?nowIn("Africa/Cairo",new Date(e.createdAt)).date:"";}
-function hasLoc(b){return b&&b.lat!=null&&b.lng!=null&&b.lat!==""&&b.lng!=="";}
+/* فرع الأونلاين: تسجيل من أي مكان من غير GPS (نفس الـ id في Code.gs) */
+function isOnline(b){return !!b&&b.id==="b-online";}
+function hasLoc(b){return isOnline(b)||b&&b.lat!=null&&b.lng!=null&&b.lat!==""&&b.lng!=="";}
 
 /* ---------- day evaluation (same rules as before) ---------- */
 function evalDay(date,day,branch,leaveSet,now){
@@ -389,6 +391,7 @@ function startWatch(){if(watchId!==null||!navigator.geolocation)return;
   try{watchId=navigator.geolocation.watchPosition(p=>{S.pos=p.coords;S.posAt=Date.now();S.posErr=null;updDist();},e=>{S.posErr=e.code;updDist();},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});}catch(_){}}
 function stopWatch(){if(watchId!==null){try{navigator.geolocation.clearWatch(watchId);}catch(_){}watchId=null;}}
 function distInfo(br){
+  if(isOnline(br))return{cls:"d-ok",t:"🏠 شغل أونلاين: سجّل من أي مكان من غير GPS"};
   if(!navigator.geolocation)return{cls:"d-bad",t:"⚠ المتصفح ده مش بيدعم تحديد الموقع"};
   if(S.posErr===1)return{cls:"d-bad",t:"⚠ الموقع مقفول: اسمح للصفحة بالموقع وافتح الـ GPS"};
   if(!S.pos)return{cls:"d-wait",t:"📍 بنحدد موقعك…"};
@@ -522,8 +525,8 @@ function fillEmployee(){
   const st=statusOf(ev,day,br,now);
   const punch=h("div",{class:"punch"});const msg=h("div",{class:punchMsg?punchMsg.cls:"msg",text:punchMsg?punchMsg.t:""});
   const doPunch=async(action,b)=>{
-    if(busy)return;busy=true;b.disabled=true;b.textContent="بنحدد موقعك…";punchMsg=null;msg.textContent="";
-    try{const fresh=S.pos&&Date.now()-(S.posAt||0)<15000&&S.pos.accuracy<=150;const c=fresh?S.pos:await getPos();if(!fresh){S.pos=c;S.posAt=Date.now();}b.textContent="بنسجّل…";
+    if(busy)return;busy=true;b.disabled=true;b.textContent=isOnline(br)?"بنسجّل…":"بنحدد موقعك…";punchMsg=null;msg.textContent="";
+    try{let c={};if(!isOnline(br)){const fresh=S.pos&&Date.now()-(S.posAt||0)<15000&&S.pos.accuracy<=150;c=fresh?S.pos:await getPos();if(!fresh){S.pos=c;S.posAt=Date.now();}}b.textContent="بنسجّل…";
       const rec=await api(action,{lat:c.latitude,lng:c.longitude,acc:c.accuracy,device:deviceId()});
       me.days[rec.date]=rec;punchMsg={cls:"msg good",t:`${action==="checkin"?"اتسجّل حضورك":"اتسجّل انصرافك"} الساعة ${fmtT(action==="checkin"?rec.inMin:rec.outMin)} ✓`};}
     catch(e){punchMsg={cls:"msg err",t:errText(e)};}
@@ -536,7 +539,7 @@ function fillEmployee(){
       b.onclick=()=>{if(!confirmOut){confirmOut=true;fillEmployee();setTimeout(()=>{if(confirmOut){confirmOut=false;if(S.stage==="active")fillEmployee();}},5000);return;}confirmOut=false;doPunch("checkout",b);};
       punch.append(b);
       if(ev.ded)punch.append(h("div",{class:"row",style:"justify-content:center"},chip("abs",`خصم ${fmtDed(ev.ded)}`)));}
-    startWatch();
+    if(isOnline(br))stopWatch();else startWatch();
   }else{
     stopWatch();
     if(day&&day.outMin!=null)punch.append(h("div",{class:"row",style:"justify-content:center"},h("span",{class:"small muted",text:`اشتغلت ${fmtDur(ev.worked)}`}),ev.ot?chip("ok",`إضافي ${fmtDur(ev.ot)}`):null,ev.early?chip("late",`انصراف بدري ${fmtDur(ev.early)}`):null,ev.ded?chip("abs",`خصم ${fmtDed(ev.ded)}`):null));
@@ -753,13 +756,13 @@ function tabSettings(){
         h("label",{class:"f"},"فترة السماح (دقيقة)",h("input",{type:"number",min:"0",max:"120",value:String(b.grace??15),oninput:e=>b.grace=Math.max(0,+e.target.value||0)})),
         h("label",{class:"f"},"التوقيت",h("select",{onchange:e=>b.tz=e.target.value},Object.entries(TZS).map(([k,t])=>{const o=h("option",{value:k},t);if((b.tz||"Africa/Cairo")===k)o.selected=true;return o;})))),
       h("div",{class:"f"},"أيام الإجازة الأسبوعية",h("div",{class:"days"},WD.map((d,wd)=>h("label",null,h("input",{type:"checkbox",checked:b.off.includes(wd),onchange:e=>{if(e.target.checked){if(!b.off.includes(wd))b.off.push(wd);}else b.off=b.off.filter(x=>x!==wd);}}),d)))),
-      h("div",{class:"f"},"مكان الفرع (للـ GPS)",
+      isOnline(b)?h("div",{class:"small muted",text:"🏠 الفرع ده للي شغالين من البيت: التسجيل من أي مكان من غير GPS، والحساب لسه مربوط بموبايل واحد."}):h("div",{class:"f"},"مكان الفرع (للـ GPS)",
         h("div",{class:"grid2"},
           h("label",{class:"f"},"خط العرض (Latitude)",h("input",{class:"coords",inputmode:"decimal",value:String(b.lat),placeholder:"مثال: 30.04442",oninput:e=>b.lat=e.target.value.trim()})),
           h("label",{class:"f"},"خط الطول (Longitude)",h("input",{class:"coords",inputmode:"decimal",value:String(b.lng),placeholder:"مثال: 31.23571",oninput:e=>b.lng=e.target.value.trim()})),
           h("label",{class:"f"},"المسافة المسموحة (متر)",h("input",{type:"number",min:"30",max:"1000",value:String(b.radius||150),oninput:e=>b.radius=+e.target.value||150}))),
         h("div",{class:"row"},here,hasLoc(b)?h("a",{href:`https://www.google.com/maps?q=${b.lat},${b.lng}`,target:"_blank",rel:"noopener",class:"small",text:"اتأكد من المكان على الخريطة"}):h("span",{class:"chip c-abs",text:"الموقع مش متحدد"}),locMsg)),
-      h("div",null,h("button",{class:"btn sm danger",type:"button",text:"حذف الفرع",onclick:()=>{if(confirm(`تحذف فرع ${b.name}؟`)){list.splice(i,1);draw();}}})));}),
+      isOnline(b)?null:h("div",null,h("button",{class:"btn sm danger",type:"button",text:"حذف الفرع",onclick:()=>{if(confirm(`تحذف فرع ${b.name}؟`)){list.splice(i,1);draw();}}})));}),
     list.length?"":h("div",{class:"empty-state",text:"ضيف أول فرع عشان الموظفين يقدروا يختاروه."}));}
   draw();
   const save=h("button",{class:"btn primary",text:"حفظ"});
