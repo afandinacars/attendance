@@ -348,7 +348,20 @@ function tokenInfo(t){if(!t)return null;
   const p=jwtPayload(t);return p&&{email:p.email,exp:p.exp};}
 function loadToken(){let t=null;try{t=localStorage.getItem(TOKEN_KEY);}catch(_){}
   const p=tokenInfo(t);if(!p||!p.exp||p.exp*1000-Date.now()<120000)return null;return t;}
-function waitForGoogle(){return new Promise((res,rej)=>{let n=0;(function chk(){if(window.google&&google.accounts&&google.accounts.id)return res();if(++n>100)return rej();setTimeout(chk,100);})();});}
+const APP_LINK="https://afandinacars.com/attendance/";
+/* متصفحات جوه التطبيقات (فيسبوك/انستجرام/تيك توك) جوجل بتمنع الدخول منها */
+const IN_APP=/FBAN|FBAV|FB_IAB|Instagram|Messenger|musical_ly|BytedanceWebview|TikTok|Snapchat|; wv\)/i.test(navigator.userAgent);
+/* بنستنى زرار جوجل لحد 45 ثانية، وبنعيد تحميله لوحدنا كل 10 ثواني لو النت بطيء */
+function waitForGoogle(){return new Promise((res,rej)=>{let n=0;(function chk(){
+  if(window.google&&google.accounts&&google.accounts.id)return res();
+  if(++n>450)return rej();
+  if(n%100===0){const x=document.createElement("script");x.src="https://accounts.google.com/gsi/client";x.async=true;document.head.append(x);}
+  setTimeout(chk,100);})();});}
+function signInHelp(m,t){
+  const cp=h("button",{class:"btn",type:"button",text:"نسخ اللينك"});
+  cp.onclick=async()=>{try{await navigator.clipboard.writeText(APP_LINK);cp.textContent="اتنسخ ✓";}catch(_){cp.textContent=APP_LINK;}};
+  const re=h("button",{class:"btn primary",type:"button",text:"جرّب تاني"});re.onclick=()=>location.reload();
+  m.className="msg err";m.replaceChildren(h("p",{text:t}),h("div",{class:"row",style:"justify-content:center"},re,cp));}
 let gInit=false;
 function showSignIn(msg){
   S.started=false;$("who").hidden=true;$("modeSwitch").hidden=true;
@@ -358,11 +371,14 @@ function showSignIn(msg){
     h("p",{class:"muted",text:"ادخل بنفس الإيميل اللي هتسجّل بيه حضورك كل يوم."}),
     h("div",{id:"gbtn"}),m));
   if(CONFIG.CLIENT_ID.startsWith("PUT_")){m.textContent="لسه الإعدادات متحطتش في الملف (CLIENT_ID و API_URL).";return;}
+  if(location.hostname!=="afandinacars.com"){m.replaceChildren(h("p",{text:"دي نسخة معاينة والدخول مش بيشتغل منها. افتح اللينك الأصلي:"}),h("a",{href:APP_LINK,target:"_blank",rel:"noopener",dir:"ltr",text:APP_LINK}));return;}
+  if(IN_APP){signInHelp(m,"انت فاتح اللينك من جوه تطبيق، وجوجل مش بتسمح بالدخول من هنا. انسخ اللينك وافتحه في Chrome أو Safari.");return;}
+  const w=h("p",{class:"muted small",text:"بنحمّل زرار الدخول…"});$("gbtn").replaceChildren(w);
   waitForGoogle().then(()=>{
     if(!gInit){google.accounts.id.initialize({client_id:CONFIG.CLIENT_ID,callback:r=>{S.token=r.credential;saveToken(r.credential);start();},auto_select:true,cancel_on_tap_outside:false});gInit=true;}
     const box=$("gbtn");if(box)google.accounts.id.renderButton(box,{theme:"outline",size:"large",shape:"pill",text:"signin_with",locale:"ar"});
     google.accounts.id.prompt();
-  }).catch(()=>{m.textContent="معرفناش نحمّل تسجيل الدخول بتاع جوجل. اتأكد من النت وافتح الصفحة تاني.";});
+  }).catch(()=>{w.remove();signInHelp(m,"زرار جوجل ما حمّلش. افتح اللينك من Chrome أو Safari، واقفل مانع الإعلانات أو الـ VPN لو شغال، أو بدّل بين الواي فاي وباقة الموبايل.");});
 }
 $("signOut").onclick=()=>{clearToken();clearCache();S.started=false;try{google.accounts.id.disableAutoSelect();}catch(_){}showSignIn();};
 
