@@ -297,7 +297,9 @@ function chip(st,extra){return h("span",{class:"chip c-"+st},extra||STATUS[st]||
 function branches(){return S.config.branches||[];}
 function branchOf(id){return branches().find(b=>b.id===id)||null;}
 function errText(e){return(e&&e.message)||"حصلت مشكلة ومتسجلش. جرّب تاني.";}
-function joinDate(e){return e&&e.createdAt?nowIn("Africa/Cairo",new Date(e.createdAt)).date:"";}
+/* أول يوم تشغيل رسمي: أي يوم قبله مش بيتحسب فيه حضور ولا غياب ولا خصم */
+const START_DATE="2026-12-23";
+function joinDate(e){const j=e&&e.createdAt?nowIn("Africa/Cairo",new Date(e.createdAt)).date:"";return j>START_DATE?j:START_DATE;}
 /* فرع الأونلاين: تسجيل من أي مكان من غير GPS (نفس الـ id في Code.gs) */
 function isOnline(b){return !!b&&b.id==="b-online";}
 function hasLoc(b){return isOnline(b)||b&&b.lat!=null&&b.lng!=null&&b.lat!==""&&b.lng!=="";}
@@ -307,6 +309,7 @@ function evalDay(date,day,branch,leaveSet,now){
   const wd=wday(date),off=!!(branch&&Array.isArray(branch.off)&&branch.off.includes(wd));
   const r={date,status:"future",late:0,ded:0,early:0,ot:0,worked:0,off,inMin:null,outMin:null,workday:!off};
   const st=branch?hm(branch.start):hm("09:00"),en=branch?hm(branch.end):hm("17:00"),g=branch?(+branch.grace||0):0;
+  if(date<START_DATE)return r;
   if(day&&day.inMin!=null){
     r.inMin=day.inMin;r.outMin=day.outMin??null;
     if(!off&&day.inMin>st+g)r.late=day.inMin-st;
