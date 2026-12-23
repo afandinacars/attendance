@@ -299,7 +299,7 @@ function branches(){return S.config.branches||[];}
 function branchOf(id){return branches().find(b=>b.id===id)||null;}
 function errText(e){return(e&&e.message)||"حصلت مشكلة ومتسجلش. جرّب تاني.";}
 /* أول يوم تشغيل رسمي: أي يوم قبله مش بيتحسب فيه حضور ولا غياب ولا خصم */
-const START_DATE="2026-12-23";
+const START_DATE="2026-12-24";
 function joinDate(e){const j=e&&e.createdAt?nowIn("Africa/Cairo",new Date(e.createdAt)).date:"";return j>START_DATE?j:START_DATE;}
 /* فرع الأونلاين: تسجيل من أي مكان من غير GPS (نفس الـ id في Code.gs) */
 function isOnline(b){return !!b&&b.id==="b-online";}
@@ -428,7 +428,7 @@ function applyMe(d){
   if(d.serverNow)S.skew=new Date(d.serverNow).getTime()-Date.now();
   S._me=d;S.me.emp=d.employee;S.me.days={};(d.days||[]).forEach(x=>S.me.days[x.date]=x);S.me.leaves=d.leaves||[];}
 async function refreshMe(){applyMe(await api("me"));saveCache();}
-function applyAdmin(d){S._ad=d;S.config.branches=d.branches;S.ad.emps=d.employees;S.ad.att=d.attendance;S.ad.leaves=d.leaves;S.ad.at=new Date(d._at||Date.now());}
+function applyAdmin(d){S._ad=d;S.config.branches=d.branches;S.ad.emps=d.employees;S.ad.att=(d.attendance||[]).filter(a=>a.date>=START_DATE);S.ad.leaves=d.leaves;S.ad.at=new Date(d._at||Date.now());}
 async function loadAdmin(){const d=await api("admin");d._at=Date.now();applyAdmin(d);saveCache();}
 /* last data seen on this device: shown instantly on open, then refreshed in the background */
 const CACHE_KEY="afandina_cache_v1";
@@ -643,7 +643,7 @@ function tabToday(){
 
 /* ---------- employee detail (sheet) ---------- */
 const repCache={};
-async function repData(ym){const c=repCache[ym];if(c&&Date.now()-c.at<60000)return c.d;const d=await api("report",{ym});repCache[ym]={at:Date.now(),d};return d;}
+async function repData(ym){const c=repCache[ym];if(c&&Date.now()-c.at<60000)return c.d;const d=await api("report",{ym});d.attendance=(d.attendance||[]).filter(a=>a.date>=START_DATE);repCache[ym]={at:Date.now(),d};return d;}
 function empMonth(e,d,ym){
   const br=(d.branches||branches()).find(b=>b.id===e.branchId)||null,now=nowIn(br?br.tz:"Africa/Cairo");
   const jd=joinDate(e),start=jd>ym+"-01"?jd:ym+"-01",end=monthEnd(ym),last=end<now.date?end:now.date;
